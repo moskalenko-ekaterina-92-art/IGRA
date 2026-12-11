@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+<title>IGRA Школа · Успехи учеников</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f7ed;color:#24472d;font:17px/1.5 system-ui,sans-serif}main{max-width:1200px;margin:auto;padding:40px 24px}header{border-bottom:1px solid #d6e2ca;padding-bottom:24px}.brand{font-size:16px;letter-spacing:.12em;font-weight:800;color:#5a7b32}h1{font-size:clamp(27px,4vw,40px);line-height:1.2;margin:10px 0 12px}h2{font-size:23px;margin:0;overflow-wrap:anywhere}p{margin:10px 0}form,.student{background:#fff;border:1px solid #dce7ce;border-radius:22px;padding:26px;margin:24px 0;box-shadow:0 6px 22px #24472d07}form{max-width:600px}label{display:block;font-weight:650}input,button{font:inherit;padding:13px 18px;border-radius:12px;border:1px solid #8da96c}input{width:100%;margin:8px 0 16px;min-width:0}button{background:#d5ed98;color:#24472d;font-weight:700;cursor:pointer;min-height:48px}button:hover{background:#c4e47b}button:disabled{opacity:.55;cursor:wait}button.secondary{background:white}button:focus-visible,input:focus-visible{outline:3px solid #71a92c;outline-offset:3px}#tools{display:flex;gap:12px;flex-wrap:wrap;margin-top:24px}.lessons{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;margin-top:20px}.lesson{border:1px solid #e0e8d5;background:#fbfdf7;border-radius:14px;padding:14px}.lesson b{float:right}progress{display:block;width:100%;height:12px;margin:12px 0;accent-color:#70a931}.muted,small{color:#607354}small{font-size:14px}.student-meta{display:flex;gap:8px 20px;flex-wrap:wrap;margin-top:8px}#message{min-height:28px;margin-top:18px}#message.error{color:#a42d2d}.empty{padding:30px 0;max-width:650px}[hidden]{display:none!important}@media(max-width:520px){main{padding:24px 16px}form,.student{padding:20px}.lessons{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.lesson{padding:10px;font-size:16px}.student-meta{font-size:15px}}
+</style></head>
+<body><main>
+<header><div class="brand">IGRA ШКОЛА · КАБИНЕТ ПРЕПОДАВАТЕЛЯ</div><h1>Успехи учеников</h1><p class="muted">Смотри, сколько пройдено на каждом острове и где ученики остановились.</p></header>
+<form id="login"><label for="code">Твой код преподавателя</label><input id="code" type="password" autocomplete="off" required spellcheck="false"><button>Открыть кабинет</button><p class="muted"><small>Используй код преподавателя, а не ученический код.</small></p></form>
+<div id="tools" hidden><button id="refresh">Обновить результаты</button><button id="logout" class="secondary">Закрыть кабинет</button></div>
+<p id="message" role="status" aria-live="polite"></p><section id="students" aria-label="Результаты учеников"></section>
+<p class="muted"><small>Результаты отправляются автоматически при подключении приложения к интернету. Открытый кабинет обновляется раз в минуту. Без интернета ребёнок может продолжать заниматься.</small></p>
+</main><script>
+const endpoint='https://oyhgvlhutdgdmyblhbfr.supabase.co/functions/v1/school-progress';
+let credential='',timer,session=0,requestVersion=0,activeController;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function refresh(){
+ const currentSession=session,currentRequest=++requestVersion;clearTimeout(timer);activeController?.abort();
+ const current=()=>currentSession===session&&currentRequest===requestVersion;
+ $('message').className='';$('message').textContent='Получаем результаты…';$('refresh').disabled=true;
+ try{
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);activeController=controller;let response;
+  try{response=await fetch(endpoint,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({operation:'students',code:credential}),signal:controller.signal});}finally{clearTimeout(timeout);}
+  const data=await response.json();if(!current())return;
+  if(!response.ok||data.error||!Array.isArray(data.students))throw Error(data.error||'Не удалось получить результаты. Попробуй ещё раз.');
+  $('login').hidden=true;$('tools').hidden=false;
+  const students=data.students.map(s=>({...s,devices:s.devices.filter(d=>!d.summary?.validationTest).sort((a,b)=>Date.parse(b.updatedAt)-Date.parse(a.updatedAt))})).filter(s=>s.devices.length).sort((a,b)=>Date.parse(b.devices[0].updatedAt)-Date.parse(a.devices[0].updatedAt));
+  $('students').innerHTML=students.map(s=>{
+   const devices=s.devices,latest=devices[0];
+   return `<article class="student"><h2>${esc(latest.name)}</h2><div class="student-meta"><small>${esc(s.id)}</small><small>Обновлено: ${esc(new Date(latest.updatedAt).toLocaleString('ru-RU'))}</small></div><div class="lessons">${Array.from({length:15},(_,i)=>{const n=i+1,p=Math.round(Math.max(0,...devices.map(d=>Math.min(100,Number(d.summary?.lessons?.[n]?.percent)||0))));return `<div class="lesson">Урок ${n}<b>${p}%</b><progress max="100" value="${p}" aria-label="Пройдено ${p}% урока ${n}"></progress><small>Осталось ${100-p}%</small></div>`}).join('')}</div></article>`;
+  }).join('')||'<p class="empty">Пока нет результатов. Они появятся после входа ученика в IGRA Школа с подключённым интернетом.</p>';
+  $('message').textContent=`Учеников с результатами: ${students.length}. Обновлено в ${new Date().toLocaleTimeString('ru-RU')}.`;
+  timer=setTimeout(refresh,60000);
+ }catch(e){if(!current())return;$('message').className='error';$('message').textContent=e.name==='AbortError'?'Сервис не ответил. Попробуй ещё раз.':e.message;if(credential&&!$('tools').hidden)timer=setTimeout(refresh,60000);}
+ finally{if(current()){$('refresh').disabled=false;$('login').querySelector('button').disabled=false;}}
+}
+$('login').onsubmit=e=>{e.preventDefault();session++;credential=$('code').value.trim();$('login').querySelector('button').disabled=true;refresh();};$('refresh').onclick=refresh;
+$('logout').onclick=()=>{session++;credential='';clearTimeout(timer);activeController?.abort();$('code').value='';$('students').replaceChildren();$('tools').hidden=true;$('login').hidden=false;$('login').querySelector('button').disabled=false;$('message').textContent='';};
+</script></body></html>

@@ -6,9 +6,10 @@
 <title>IGRA Школа · Успехи учеников</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f2f7ed;color:#24472d;font:17px/1.5 system-ui,sans-serif}main{max-width:1200px;margin:auto;padding:40px 24px}header{border-bottom:1px solid #d6e2ca;padding-bottom:24px}.brand{font-size:16px;letter-spacing:.12em;font-weight:800;color:#5a7b32}h1{font-size:clamp(27px,4vw,40px);line-height:1.2;margin:10px 0 12px}h2{font-size:23px;margin:0;overflow-wrap:anywhere}p{margin:10px 0}form,.student{background:#fff;border:1px solid #dce7ce;border-radius:22px;padding:26px;margin:24px 0;box-shadow:0 6px 22px #24472d07}form{max-width:600px}label{display:block;font-weight:650}input,button{font:inherit;padding:13px 18px;border-radius:12px;border:1px solid #8da96c}input{width:100%;margin:8px 0 16px;min-width:0}button{background:#d5ed98;color:#24472d;font-weight:700;cursor:pointer;min-height:48px}button:hover{background:#c4e47b}button:disabled{opacity:.55;cursor:wait}button.secondary{background:white}button:focus-visible,input:focus-visible{outline:3px solid #71a92c;outline-offset:3px}#tools{display:flex;gap:12px;flex-wrap:wrap;margin-top:24px}.lessons{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;margin-top:20px}.lesson{border:1px solid #e0e8d5;background:#fbfdf7;border-radius:14px;padding:14px}.lesson b{float:right}progress{display:block;width:100%;height:12px;margin:12px 0;accent-color:#70a931}.muted,small{color:#607354}small{font-size:14px}.student-meta{display:flex;gap:8px 20px;flex-wrap:wrap;margin-top:8px}#message{min-height:28px;margin-top:18px}#message.error{color:#a42d2d}.empty{padding:30px 0;max-width:650px}[hidden]{display:none!important}@media(max-width:520px){main{padding:24px 16px}form,.student{padding:20px}.lessons{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.lesson{padding:10px;font-size:16px}.student-meta{font-size:15px}}
+.test-result{display:block;border-top:1px solid #dce7ce;margin-top:9px;padding-top:8px;font-size:14px;line-height:1.45}.test-result strong{color:#156548;display:block;font-size:16px}.test-result small{display:block}
 </style></head>
 <body><main>
-<header><div class="brand">IGRA ШКОЛА · КАБИНЕТ ПРЕПОДАВАТЕЛЯ</div><h1>Успехи учеников</h1><p class="muted">Смотри, сколько пройдено на каждом острове и где ученики остановились.</p></header>
+<header><div class="brand">IGRA ШКОЛА · КАБИНЕТ ПРЕПОДАВАТЕЛЯ</div><h1>Успехи учеников</h1><p class="muted">На каждом острове отдельно показаны прохождение урока и оценки за тест. Оценка 5 от 90%, 4 от 70%, 3 от 50%, 2 ниже 50%.</p></header>
 <form id="login"><label for="code">Твой код преподавателя</label><input id="code" type="password" autocomplete="off" required spellcheck="false"><button>Открыть кабинет</button><p class="muted"><small>Используй код преподавателя, а не ученический код.</small></p></form>
 <div id="tools" hidden><button id="refresh">Обновить результаты</button><button id="logout" class="secondary">Закрыть кабинет</button></div>
 <p id="message" role="status" aria-live="polite"></p><section id="students" aria-label="Результаты учеников"></section>
@@ -18,6 +19,17 @@ const endpoint='https://oyhgvlhutdgdmyblhbfr.supabase.co/functions/v1/school-pro
 let credential='',timer,session=0,requestVersion=0,activeController;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function testResult(sources,n){
+ const valid=p=>Number.isFinite(p)&&p>=0&&p<=100
+ const scores=sources.map(d=>d.tests?.[n]).filter(r=>valid(r?.last))
+ if(!scores.length)return '<small class="test-result">Нет оценки за тест</small>'
+ const newest=scores.reduce((a,b)=>(Number(b.finishedAt)||0)>(Number(a.finishedAt)||0)?b:a)
+ const best=Math.max(...scores.map(r=>Math.max(r.last,valid(r.best)?r.best:0)))
+ const mark=p=>p>=90?5:p>=70?4:p>=50?3:2
+const caption=p=>mark(p)+' ('+p+'%)'
+
+ return '<div class="test-result"><strong>Тест · '+caption(newest.last)+'</strong><small>Лучшая · '+caption(best)+'</small></div>'
+}
 async function refresh(){
  const currentSession=session,currentRequest=++requestVersion;clearTimeout(timer);activeController?.abort();
  const current=()=>currentSession===session&&currentRequest===requestVersion;
@@ -31,7 +43,7 @@ async function refresh(){
   const students=data.students.map(s=>({...s,devices:s.devices.filter(d=>!d.summary?.validationTest).sort((a,b)=>Date.parse(b.updatedAt)-Date.parse(a.updatedAt))})).filter(s=>s.devices.length).sort((a,b)=>Date.parse(b.devices[0].updatedAt)-Date.parse(a.devices[0].updatedAt));
   $('students').innerHTML=students.map(s=>{
    const devices=s.devices,latest=devices[0];
-   return `<article class="student"><h2>${esc(latest.name)}</h2><div class="student-meta"><small>${esc(s.id)}</small><small>Обновлено: ${esc(new Date(latest.updatedAt).toLocaleString('ru-RU'))}</small></div>${[5,6].map(grade=>{const sources=devices.map(d=>d.summary?.grades?.[grade]??(grade===5&&!d.summary?.grades?d.summary:null)).filter(Boolean);if(!sources.length)return '';return `<h3>${grade} класс</h3><div class="lessons">${Array.from({length:grade===5?15:19},(_,i)=>{const n=i+1,p=Math.round(Math.max(0,...sources.map(d=>Math.min(100,Number(d.lessons?.[n]?.percent)||0))));return `<div class="lesson">Урок ${n}<b>${p}%</b><progress max="100" value="${p}" aria-label="Пройдено ${p}% урока ${n}"></progress><small>Осталось ${100-p}%</small></div>`}).join('')}</div>`}).join('')}</article>`;
+   return `<article class="student"><h2>${esc(latest.name)}</h2><div class="student-meta"><small>${esc(s.id)}</small><small>Обновлено: ${esc(new Date(latest.updatedAt).toLocaleString('ru-RU'))}</small></div>${[5,6].map(grade=>{const sources=devices.map(d=>d.summary?.grades?.[grade]??(grade===5&&!d.summary?.grades?d.summary:null)).filter(Boolean);if(!sources.length)return '';return `<h3>${grade} класс</h3><div class="lessons">${Array.from({length:grade===5?15:19},(_,i)=>{const n=i+1,p=Math.round(Math.max(0,...sources.map(d=>Math.min(100,Number(d.lessons?.[n]?.percent)||0))));return `<div class="lesson">Урок ${n}<b>${p}%</b><progress max="100" value="${p}" aria-label="Пройдено ${p}% урока ${n}"></progress><small>Осталось ${100-p}%</small>${testResult(sources,n)}</div>`}).join('')}</div>`}).join('')}</article>`;
   }).join('')||'<p class="empty">Пока нет результатов. Они появятся после входа ученика в IGRA Школа с подключённым интернетом.</p>';
   $('message').textContent=`Учеников с результатами: ${students.length}. Обновлено в ${new Date().toLocaleTimeString('ru-RU')}.`;
   timer=setTimeout(refresh,60000);
